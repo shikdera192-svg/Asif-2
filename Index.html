@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bank Ledger - Mobile Optimized</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --primary: #1a73e8; --secondary: #6f42c1; --success: #28a745; --danger: #dc3545; --light: #f8f9fa; }
+        body { font-family: 'Segoe UI', sans-serif; background: #eef2f7; margin: 0; padding: 10px; font-size: 14px; }
+        .app-container { max-width: 1000px; margin: auto; background: #fff; padding: 15px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        
+        h2 { text-align: center; color: var(--primary); margin-bottom: 15px; }
+        
+        /* Input Layout */
+        .input-card { background: var(--light); padding: 15px; border-radius: 10px; margin-bottom: 15px; border: 1px solid #ddd; }
+        .input-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .full-mobile { grid-column: span 2; }
+        input, select { padding: 10px; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; }
+        
+        .save-btn { width: 100%; padding: 12px; background: var(--success); color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+
+        /* Filter Section */
+        .filter-card { background: #fff; padding: 12px; border: 2px solid var(--primary); border-radius: 10px; margin-bottom: 15px; }
+        .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+        /* Buttons */
+        .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+        .excel-btn { background: #1d6f42; color: white; border: none; padding: 10px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .copy-btn { background: #555; color: white; border: none; padding: 10px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .print-btn { background: var(--primary); color: white; border: none; padding: 10px; border-radius: 6px; font-weight: bold; cursor: pointer; grid-column: span 2; }
+
+        /* Table */
+        .table-container { overflow-x: auto; margin-top: 10px; }
+        table { width: 100%; border-collapse: collapse; background: white; min-width: 500px; }
+        th, td { padding: 10px; border: 1px solid #eee; text-align: left; font-size: 13px; }
+        th { background: #f1f3f5; }
+        .total-row { background: #fff9c4 !important; font-weight: bold; }
+
+        /* Modal */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000; padding: 20px; }
+        .modal-content { background: white; padding: 20px; border-radius: 10px; max-width: 400px; margin: auto; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <h2>🏦 Bank Ledger Pro</h2>
+
+    <div class="input-card">
+        <div class="input-grid">
+            <div class="input-group"><label>Date</label><input type="date" id="entryDate"></div>
+            <div class="input-group"><label>Bank</label>
+                <select id="bankName">
+                    <option value="DBBL">DBBL</option>
+                    <option value="IBBL 1390">IBBL 1390</option>
+                    <option value="IBBL 2151">IBBL 2151</option>
+                    <option value="IBBL 2958">IBBL 2958</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Manual">Manual</option>
+                </select>
+            </div>
+            <input type="number" id="amount" placeholder="Amount (৳)" class="full-mobile">
+            <input type="text" id="sender" placeholder="Sender Name" class="full-mobile">
+            <input type="text" id="place" placeholder="Place/Remarks" class="full-mobile">
+        </div>
+        <button class="save-btn" onclick="saveEntry()">💾 Save Transaction</button>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-grid">
+            <input type="date" id="startDate" onchange="renderTable()" placeholder="From">
+            <input type="date" id="endDate" onchange="renderTable()" placeholder="To">
+            <select id="filterBank" onchange="renderTable()" class="full-mobile">
+                <option value="All">All Banks</option>
+                <option value="DBBL">DBBL</option>
+                <option value="IBBL 1390">IBBL 1390</option>
+                <option value="Cash">Cash</option>
+                <option value="IBBL 2151">IBBL 2151</option>
+                <option value="IBBL 2958">IBBL 2958</option>
+            </select>
+        </div>
+        
+        <div class="action-grid">
+            <button class="excel-btn" onclick="exportToExcel()">📊 Save Excel</button>
+            <button class="copy-btn" onclick="copyTableData()">📋 Copy All</button>
+            <button class="print-btn" onclick="window.print()">🖨️ Print / Save PDF</button>
+        </div>
+        <div id="filterResultText" style="margin-top:10px; font-weight:bold; text-align:center; color:var(--primary)"></div>
+    </div>
+
+    <div class="table-container" id="printArea">
+        <table id="myTable">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Bank</th>
+                    <th>Sender</th>
+                    <th>Amount</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="dataTableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let entries = JSON.parse(localStorage.getItem('bankDataV4')) || [];
+    document.getElementById('entryDate').valueAsDate = new Date();
+
+    function saveEntry() {
+        const date = document.getElementById('entryDate').value;
+        const bank = document.getElementById('bankName').value;
+        const amount = parseFloat(document.getElementById('amount').value);
+        const sender = document.getElementById('sender').value;
+        const place = document.getElementById('place').value || '-';
+
+        if (!date || isNaN(amount) || !sender) { alert("Data thikmoto din!"); return; }
+
+        entries.push({ id: Date.now(), date, bank, amount, sender, place });
+        saveData();
+        clearForm();
+    }
+
+    function clearForm() {
+        document.getElementById('amount').value = '';
+        document.getElementById('sender').value = '';
+        document.getElementById('place').value = '';
+    }
+
+    function saveData() {
+        localStorage.setItem('bankDataV4', JSON.stringify(entries));
+        renderTable();
+    }
+
+    function renderTable() {
+        const start = document.getElementById('startDate').value;
+        const end = document.getElementById('endDate').value;
+        const bank = document.getElementById('filterBank').value;
+        const tbody = document.getElementById('dataTableBody');
+        tbody.innerHTML = '';
+
+        let filtered = entries.filter(e => {
+            const dateMatch = (!start || e.date >= start) && (!end || e.date <= end);
+            const bankMatch = (bank === "All" || e.bank === bank);
+            return dateMatch && bankMatch;
+        }).sort((a,b) => new Date(a.date) - new Date(b.date));
+
+        let total = 0;
+        filtered.forEach(e => {
+            total += e.amount;
+            tbody.innerHTML += `
+                <tr>
+                    <td>${e.date}</td>
+                    <td>${e.bank}</td>
+                    <td>${e.sender}</td>
+                    <td>৳${e.amount}</td>
+                    <td><button onclick="deleteEntry(${e.id})" style="color:red;border:none;background:none">X</button></td>
+                </tr>`;
+        });
+
+        if (filtered.length > 0) {
+            tbody.innerHTML += `<tr class="total-row"><td colspan="3">Total</td><td colspan="2">৳${total}</td></tr>`;
+        }
+        document.getElementById('filterResultText').innerText = `Total: ৳${total}`;
+        return filtered;
+    }
+
+    // SPECIAL: Copy to Clipboard for Mobile
+    function copyTableData() {
+        const filteredData = renderTable();
+        if(filteredData.length === 0) { alert("No data!"); return; }
+
+        let text = "Date\tBank\tSender\tPlace\tAmount\n";
+        let total = 0;
+        filteredData.forEach(e => {
+            text += `${e.date}\t${e.bank}\t${e.sender}\t${e.place}\t${e.amount}\n`;
+            total += e.amount;
+        });
+        text += `\nGRAND TOTAL:\t\t\t\t${total}`;
+
+        navigator.clipboard.writeText(text).then(() => {
+            alert("Data copied! Open Excel/WPS Office and Paste.");
+        });
+    }
+
+    function exportToExcel() {
+        const filteredData = renderTable();
+        const ws = XLSX.utils.json_to_sheet(filteredData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Report");
+        try {
+            XLSX.writeFile(wb, "BankReport.xlsx");
+        } catch (e) {
+            alert("Download blocked by App. Use 'Copy All' button instead.");
+        }
+    }
+
+    function deleteEntry(id) {
+        if(confirm("Delete?")) {
+            entries = entries.filter(e => e.id !== id);
+            saveData();
+        }
+    }
+
+    window.onload = renderTable;
+</script>
+
+</body>
+</html>
